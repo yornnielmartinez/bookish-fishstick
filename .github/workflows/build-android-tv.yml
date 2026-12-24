@@ -1,0 +1,217 @@
+name: Build Android & Android TV (KubeTV Launcher)
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+    inputs:
+      build_native_submodules:
+        description: "Enable MojoLauncher native NDK/CMake submodules (requires vendor/mojo)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: "17"
+  GRADLE_VERSION: "8.14.5"
+  NDK_VERSION: "29.0.14206865"
+  CMAKE_VERSION: "3.22.1"
+  CCACHE_NOHASHDIR: "true"
+
+jobs:
+  build:
+    name: Build Debug & Release APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Set up Android SDK, NDK and CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: >
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
+            ndk;${{ env.NDK_VERSION }}
+            cmake;${{ env.CMAKE_VERSION }}
+
+      - name: Set up ccache for native JNI builds
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: kubetv-ndk-${{ env.NDK_VERSION }}
+          max-size: 1G
+
+      - name: Detect native MojoLauncher submodules
+        id: submodules
+        shell: bash
+        run: |
+          if [[ "${{ github.event.inputs.build_native_submodules }}" == "true" ]] && [[ -f "vendor/mojo/app_mojo/src/main/jni/CMakeLists.txt" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Native MojoLauncher submodules detected and enabled."
+          elif [[ -f "vendor/mojo/app_mojo/src/main/jni/CMakeLists.txt" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Native MojoLauncher submodules detected automatically."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "vendor/mojo not initialized; building KubeTV UI + engine bridge skeleton only."
+          fi
+
+      - name: Check optional release signing secrets
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEY_ALIAS" && -n "$KEY_STORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/kubetv-release.jks"
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=${RUNNER_TEMP}/kubetv-release.jks" >> "$GITHUB_OUTPUT"
+            echo "Release signing configured from GitHub Secrets."
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets not set; release APK will be built unsigned."
+          fi
+
+      - name: Compute version metadata
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            SHORT_SHA="$(git rev-parse --short HEAD)"
+            VERSION_NAME="0.1.0-dev.${GITHUB_RUN_NUMBER}+${SHORT_SHA}"
+          fi
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "Resolved versionName=${VERSION_NAME}, versionCode=${GITHUB_RUN_NUMBER}"
+
+      - name: Download optional LTW / Mesa prebuilt AARs (when native enabled)
+        if: steps.submodules.outputs.enabled == 'true'
+        uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          repo: MojoLauncher/LTW
+          workflow: android.yml
+          workflow_conclusion: success
+          name: output-aar
+          path: core-mojo-engine/libs
+
+      - name: Make gradlew executable (if present)
+        shell: bash
+        run: |
+          if [[ -f "./gradlew" ]]; then
+            chmod +x ./gradlew
+          fi
+
+      - name: Build Debug APK (universal + TV Leanback)
+        shell: bash
+        env:
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          GRADLE_CMD="gradle"
+          if [[ -f "./gradlew" ]]; then GRADLE_CMD="./gradlew"; fi
+          "$GRADLE_CMD" :app:assembleFullDebug \
+            -Pkubetv.enableNativeSubmodules=${{ steps.submodules.outputs.enabled }} \
+            -Pkubetv.versionCode=${{ steps.version.outputs.code }} \
+            -Pkubetv.versionName=${{ steps.version.outputs.name }} \
+            --stacktrace
+
+      - name: Build Release APK (signed if secrets provided)
+        shell: bash
+        env:
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          GRADLE_CMD="gradle"
+          if [[ -f "./gradlew" ]]; then GRADLE_CMD="./gradlew"; fi
+          "$GRADLE_CMD" :app:assembleFullRelease \
+            -Pkubetv.enableNativeSubmodules=${{ steps.submodules.outputs.enabled }} \
+            -Pkubetv.versionCode=${{ steps.version.outputs.code }} \
+            -Pkubetv.versionName=${{ steps.version.outputs.name }} \
+            --stacktrace
+
+      - name: Collect APKs and generate SHA-256 checksums
+        shell: bash
+        run: |
+          mkdir -p out
+          find app/build/outputs/apk -type f -name "*.apk" -exec cp -v {} out/ \;
+          (cd out && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh out/
+
+      - name: Upload Debug & Release APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kubetv-launcher-apks-${{ steps.version.outputs.name }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Cleanup temporary keystore
+        if: always() && steps.signing.outputs.has_keystore == 'true'
+        shell: bash
+        run: rm -f "${{ steps.signing.outputs.keystore_path }}"
+
+      - name: Publish GitHub Release on tag v*
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "KubeTV Launcher ${{ github.ref_name }}"
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          body: |
+            ## KubeTV Launcher ${{ github.ref_name }}
+
+            Build generado automáticamente para **Android móvil, tablets y Android TV / Google TV**.
+
+            - **Motor base:** [MojoLauncher](https://github.com/MojoLauncher/MojoLauncher) (`v3_openjdk`, LGPL-3.0)
+            - **Firmado Release:** ${{ steps.signing.outputs.has_keystore == 'true' && 'Sí (GitHub Secrets)' || 'No (APK sin firmar; usa Debug para pruebas rápidas)' }}
+            - **Submódulos nativos NDK:** ${{ steps.submodules.outputs.enabled == 'true' && 'Habilitados' || 'No presentes (build de capa UI + bridge)' }}
+
+            > **Aviso legal:** Necesitas tu propia cuenta y licencia legítima de *Minecraft: Java Edition* para jugar. KubeTV Launcher no incluye ni distribuye archivos del juego.
+          files: |
+            out/*.apk
+            out/SHA256SUMS.txt

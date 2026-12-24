@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        Engine-level permissions required by MojoLauncher runtime processes.
+        WRITE/READ_EXTERNAL_STORAGE are capped at SDK 28 to stay compliant with
+        scoped storage on modern Android phones and Android TV 10+.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.type.pc"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+
+    <application>
+        <!--
+            Isolated engine processes mirror MojoLauncher v3_openjdk so a JVM crash
+            or OOM kill in :game never brings down the KubeTV Launcher TV/Mobile UI.
+            When vendor/mojo is attached, wire these directly to MojoLauncher's
+            GameActivity / AWTActivity / GameService / ProgressService / FolderProvider.
+        -->
+        <service
+            android:name="dev.kubetv.core.engine.placeholder.EngineKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":game">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs the user-owned Minecraft: Java Edition JVM process independently of the launcher UI." />
+        </service>
+    </application>
+
+    <queries>
+        <package android:name="git.mojo.ffmpeg" />
+        <package android:name="git.mojo.angle" />
+        <package android:name="git.mojo.zink" />
+        <package android:name="git.mojo.mesa" />
+        <package android:name="git.mojo.natives" />
+    </queries>
+</manifest>
