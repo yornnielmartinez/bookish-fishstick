@@ -1,15 +1,14 @@
 package dev.kubetv.launcher
 
 import android.app.Application
-import dev.kubetv.core.engine.DefaultMojoEngineBridge
-import dev.kubetv.core.engine.MojoEngineBridge
+import dev.kubetv.core.engine.luanti.LuantiEngineManager
 
 class KubeTvApplication : Application() {
-    lateinit var engineBridge: MojoEngineBridge
+    lateinit var luantiManager: LuantiEngineManager
         private set
 
     override fun onCreate() {
         super.onCreate()
-        engineBridge = DefaultMojoEngineBridge(applicationContext)
+        luantiManager = LuantiEngineManager(applicationContext)
     }
 }

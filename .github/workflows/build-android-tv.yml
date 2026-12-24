@@ -207,11 +207,11 @@ jobs:
 
             Build generado automáticamente para **Android móvil, tablets y Android TV / Google TV**.
 
-            - **Motor base:** [MojoLauncher](https://github.com/MojoLauncher/MojoLauncher) (`v3_openjdk`, LGPL-3.0)
-            - **Firmado Release:** ${{ steps.signing.outputs.has_keystore == 'true' && 'Sí (GitHub Secrets)' || 'No (APK sin firmar; usa Debug para pruebas rápidas)' }}
-            - **Submódulos nativos NDK:** ${{ steps.submodules.outputs.enabled == 'true' && 'Habilitados' || 'No presentes (build de capa UI + bridge)' }}
+            - **Motor / juego real integrado:** [Luanti (antes Minetest) 5.18.1](https://github.com/luanti-org/luanti/releases/tag/5.18.1) (LGPL-2.1+, 100% libre y offline, sin cuentas ni pagos)
+            - **Incluye:** detección automática de `net.minetest.minetest`, descarga oficial por CPU/ABI, instalador `FileProvider`, lanzamiento directo con banner de Android TV (`LEANBACK_LAUNCHER`), perfiles locales persistentes y catálogo de juegos gratis (ContentDB).
+            - **Firmado Release:** ${{ steps.signing.outputs.has_keystore == 'true' && 'Sí (GitHub Secrets)' || 'No (APK sin firmar; usa Debug para instalación directa)' }}
 
-            > **Aviso legal:** Necesitas tu propia cuenta y licencia legítima de *Minecraft: Java Edition* para jugar. KubeTV Launcher no incluye ni distribuye archivos del juego.
+            > **Aviso legal:** KubeTV Launcher no está afiliado ni distribuido por Mojang AB ni Microsoft. Los perfiles locales son exclusivamente para **Luanti** (código abierto).
           files: |
             out/*.apk
             out/SHA256SUMS.txt

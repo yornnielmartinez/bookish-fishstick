@@ -1,16 +1,15 @@
 # Attribution & Legal Notice — KubeTV Launcher
 
-KubeTV Launcher (`dev.kubetv.launcher`) is an independent UI and Android TV/Google TV adaptation designed to run on top of **MojoLauncher** (`MojoLauncher/MojoLauncher`, branch `v3_openjdk`), which is licensed under the **GNU Lesser General Public License v3.0 (LGPL-3.0)**.
+KubeTV Launcher (`dev.kubetv.launcher`) is an Android and Android TV / Google TV launcher built with Kotlin, Jetpack Compose, and Material 3.
 
-## Upstream Projects & Licenses
-- **MojoLauncher** (`https://github.com/MojoLauncher/MojoLauncher`) — GNU LGPL v3.0
-  - Submodules referenced by `:core-mojo-engine`: `MojoLauncher/glfw`, `MojoLauncher/mojoexec`, `MojoLauncher/MojoSDL`, `MojoLauncher/NoBlocklist`.
-- **PojavLauncher** (`https://github.com/PojavLauncherTeam/PojavLauncher`) — Original foundation referenced by MojoLauncher (LGPL v3.0).
+## Open-Source Engines & Projects Referenced
+- **Luanti (formerly Minetest)** (`https://github.com/luanti-org/luanti`, v5.18.1)
+  - Engine code: **GNU Lesser General Public License v2.1 or later (LGPL-2.1+)**.
+  - Main textures/sounds: **CC BY-SA 3.0**.
+  - KubeTV Launcher does not modify or repackage Luanti binaries; it detects `net.minetest.minetest`, downloads the official ABI-matched APK directly from Luanti's official GitHub Releases, invokes Android's system package installer, and launches the game directly for 100% free local/offline play.
+- **MojoLauncher** (`https://github.com/MojoLauncher/MojoLauncher`, branch `v3_openjdk`) — GNU LGPL v3.0 (referenced in the modular `:core-mojo-engine` package structure).
 
-When distributing APKs built with the native MojoLauncher engine attached (`-Pkubetv.enableNativeSubmodules=true`), you must preserve the full LGPL-3.0 license text, copyright notices, and provide access to corresponding modified source code under LGPL-3.0 terms.
-
-## Minecraft Trademark & Ownership Notice
+## Trademark & Ownership Notice
 - **KubeTV Launcher is NOT an official Minecraft product, nor is it approved by or associated with Mojang AB or Microsoft.**
-- This repository does **not** include, distribute, or bypass Minecraft game binaries, assets, or authentication.
-- Every user **must own a legitimate license/account of Minecraft: Java Edition** and sign in using the official Microsoft OAuth authentication flow.
-- No OAuth secrets, API keys, or keystores are hardcoded in this repository.
+- KubeTV Launcher does **not** include, distribute, or bypass Minecraft game files, assets, or authentication.
+- Local/offline profiles in KubeTV Launcher are exclusively for **Luanti (Minetest)**, which is free and open source.

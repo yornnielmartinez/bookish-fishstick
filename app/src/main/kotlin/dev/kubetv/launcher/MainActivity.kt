@@ -16,6 +16,8 @@ import dev.kubetv.feature.home.HomeViewModel
 
 class MainActivity : ComponentActivity() {
 
+    private lateinit var app: KubeTvApplication
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -23,11 +25,11 @@ class MainActivity : ComponentActivity() {
         val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
         val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
 
-        val app = application as KubeTvApplication
+        app = application as KubeTvApplication
 
         setContent {
             val homeViewModel: HomeViewModel = viewModel(
-                factory = HomeViewModel.Factory(app.engineBridge),
+                factory = HomeViewModel.Factory(app.luantiManager),
             )
             val uiState by homeViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -35,13 +37,22 @@ class MainActivity : ComponentActivity() {
                 HomeScreen(
                     uiState = uiState,
                     onSelectTab = homeViewModel::selectTab,
-                    onSelectInstance = homeViewModel::selectInstance,
-                    onLaunchClick = homeViewModel::launchSelected,
-                    onToggleRamPicker = homeViewModel::toggleRamPicker,
-                    onApplyRamProfile = homeViewModel::applyRamProfile,
-                    onSignInClick = homeViewModel::signInMicrosoft,
+                    onPrimaryAction = homeViewModel::onPrimaryAction,
+                    onRefreshStatus = homeViewModel::refreshStatus,
+                    onSelectProfile = homeViewModel::selectProfile,
+                    onCreateProfile = homeViewModel::createProfile,
+                    onDeleteProfile = homeViewModel::deleteProfile,
+                    onToggleProfilesDialog = homeViewModel::toggleProfilesDialog,
+                    onOpenGameUrl = homeViewModel::openGameUrl,
+                    onDismissMessage = homeViewModel::dismissMessage,
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Automatically detect when Android finishes installing Luanti
+        app.luantiManager.refreshInstallStatus()
     }
 }

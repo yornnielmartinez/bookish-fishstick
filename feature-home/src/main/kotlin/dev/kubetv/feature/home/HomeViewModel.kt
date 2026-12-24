@@ -3,9 +3,9 @@ package dev.kubetv.feature.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import dev.kubetv.core.engine.MojoEngineBridge
-import dev.kubetv.core.model.RamProfile
-import dev.kubetv.core.model.RamProfileCalculator
+import dev.kubetv.core.engine.luanti.LuantiEngineManager
+import dev.kubetv.core.model.LocalPlayerProfile
+import dev.kubetv.core.model.LuantiInstallState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -14,117 +14,108 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class HomeViewModel(
-    private val engineBridge: MojoEngineBridge,
+    private val luantiManager: LuantiEngineManager,
 ) : ViewModel() {
 
-    private val isLoading = MutableStateFlow(true)
     private val activeTab = MutableStateFlow(HomeTab.PLAY)
-    private val selectedInstanceId = MutableStateFlow<String?>(null)
-    private val showRamPicker = MutableStateFlow(false)
-
-    private val ramProfiles: List<RamProfile> = RamProfileCalculator.buildProfiles(
-        totalDeviceRamMb = engineBridge.capabilities.totalRamMb,
-        isTvDevice = engineBridge.capabilities.isAndroidTv,
-    )
+    private val showCreateProfileDialog = MutableStateFlow(false)
 
     val uiState: StateFlow<HomeUiState> = combine(
-        isLoading,
         activeTab,
-        selectedInstanceId,
-        showRamPicker,
-        engineBridge.instances,
-        engineBridge.activeAccount,
-        engineBridge.launchState,
+        luantiManager.installState,
+        luantiManager.profileStore.profiles,
+        luantiManager.profileStore.activeProfileId,
+        luantiManager.statusMessage,
+        showCreateProfileDialog,
     ) { values ->
+        val tab = values[0] as HomeTab
+        val installState = values[1] as LuantiInstallState
         @Suppress("UNCHECKED_CAST")
-        val loading = values[0] as Boolean
-        val tab = values[1] as HomeTab
-        val selectedId = values[2] as String?
-        val ramOpen = values[3] as Boolean
-        @Suppress("UNCHECKED_CAST")
-        val instances = values[4] as List<dev.kubetv.core.model.GameInstance>
-        val account = values[5] as dev.kubetv.core.model.AccountSession?
-        val launchState = values[6] as dev.kubetv.core.model.LaunchState
+        val profiles = values[2] as List<LocalPlayerProfile>
+        val activeProfileId = values[3] as String
+        val statusMessage = values[4] as String?
+        val showDialog = values[5] as Boolean
 
         HomeUiState(
-            isLoading = loading,
-            isAndroidTv = engineBridge.capabilities.isAndroidTv,
-            totalDeviceRamMb = engineBridge.capabilities.totalRamMb,
-            nativeSubmodulesEnabled = engineBridge.capabilities.nativeSubmodulesEnabled,
+            isAndroidTv = luantiManager.isAndroidTv,
+            detectedAbi = luantiManager.detectedAbi,
+            totalDeviceRamMb = luantiManager.totalRamMb,
             activeTab = tab,
-            account = account,
-            instances = instances,
-            selectedInstanceId = selectedId ?: instances.firstOrNull()?.id,
-            ramProfiles = ramProfiles,
-            launchState = launchState,
-            showRamPicker = ramOpen,
+            installState = installState,
+            profiles = profiles,
+            activeProfileId = activeProfileId,
+            statusMessage = statusMessage,
+            showCreateProfileDialog = showDialog,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HomeUiState(
-            isAndroidTv = engineBridge.capabilities.isAndroidTv,
-            totalDeviceRamMb = engineBridge.capabilities.totalRamMb,
-            nativeSubmodulesEnabled = engineBridge.capabilities.nativeSubmodulesEnabled,
-            ramProfiles = ramProfiles,
+            isAndroidTv = luantiManager.isAndroidTv,
+            detectedAbi = luantiManager.detectedAbi,
+            totalDeviceRamMb = luantiManager.totalRamMb,
         ),
     )
 
     init {
-        refresh()
-    }
-
-    fun refresh() {
-        viewModelScope.launch {
-            isLoading.value = true
-            engineBridge.refreshInstances()
-            if (selectedInstanceId.value == null) {
-                selectedInstanceId.value = engineBridge.instances.value.firstOrNull()?.id
-            }
-            isLoading.value = false
-        }
+        luantiManager.refreshInstallStatus()
     }
 
     fun selectTab(tab: HomeTab) {
         activeTab.value = tab
     }
 
-    fun selectInstance(instanceId: String) {
-        selectedInstanceId.value = instanceId
+    fun refreshStatus() {
+        luantiManager.refreshInstallStatus()
     }
 
-    fun toggleRamPicker(visible: Boolean) {
-        showRamPicker.value = visible
-    }
-
-    fun applyRamProfile(profile: RamProfile) {
-        if (profile.isUnsafeForDevice) return
-        val current = uiState.value.selectedInstance ?: return
-        viewModelScope.launch {
-            engineBridge.updateInstance(current.copy(allocatedRamMb = profile.heapMb))
-            showRamPicker.value = false
+    fun onPrimaryAction() {
+        when (uiState.value.installState) {
+            is LuantiInstallState.Installed -> luantiManager.launchLuanti()
+            is LuantiInstallState.ReadyToInstall -> luantiManager.installDownloadedApk()
+            is LuantiInstallState.Downloading -> Unit
+            is LuantiInstallState.Checking -> luantiManager.refreshInstallStatus()
+            is LuantiInstallState.NotInstalled,
+            is LuantiInstallState.Error,
+            -> {
+                viewModelScope.launch {
+                    luantiManager.downloadOfficialApk()
+                }
+            }
         }
     }
 
-    fun launchSelected() {
-        val id = uiState.value.selectedInstance?.id ?: return
-        viewModelScope.launch {
-            engineBridge.launchInstance(id)
-        }
+    fun selectProfile(profileId: String) {
+        luantiManager.profileStore.setActiveProfile(profileId)
     }
 
-    fun signInMicrosoft() {
-        viewModelScope.launch {
-            engineBridge.signInWithMicrosoft()
-        }
+    fun createProfile(name: String) {
+        luantiManager.profileStore.addProfile(name)
+        showCreateProfileDialog.value = false
+    }
+
+    fun deleteProfile(profileId: String) {
+        luantiManager.profileStore.deleteProfile(profileId)
+    }
+
+    fun toggleProfilesDialog(visible: Boolean) {
+        showCreateProfileDialog.value = visible
+    }
+
+    fun openGameUrl(url: String) {
+        luantiManager.openExternalUrl(url)
+    }
+
+    fun dismissMessage() {
+        luantiManager.clearStatusMessage()
     }
 
     class Factory(
-        private val engineBridge: MojoEngineBridge,
+        private val luantiManager: LuantiEngineManager,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return HomeViewModel(engineBridge) as T
+            return HomeViewModel(luantiManager) as T
         }
     }
 }
